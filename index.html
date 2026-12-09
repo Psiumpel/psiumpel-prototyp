@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Psiumpel – prototyp staging</title>
+<style>
+/* Prototyp testowy pilota kuponu: tylko staging + Shopify Dev. Bez sekretów – klucz publishable jest publiczny z założenia, dane chroni RLS. */
+:root{--bg:#1f2b24;--card:#2a3a30;--ink:#f6f1e7;--mut:#c9c2b2;--acc:#f3d27a;--ok:#7fd49b;--bad:#ff8a7a;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:620px;margin:0 auto;padding:16px 14px 80px}
+h1{font-size:26px;margin:4px 0 2px}h2{font-size:18px;margin:0 0 8px}
+.env{display:inline-block;background:#3b2f12;color:var(--acc);border:1px solid var(--acc);border-radius:8px;padding:4px 10px;font-size:13px;margin:6px 0 12px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin:12px 0}
+.mut{color:var(--mut);font-size:14px}
+input{width:100%;font:inherit;font-size:18px;padding:12px;border-radius:10px;border:1px solid #5a6b60;background:#16201a;color:var(--ink)}
+input.code{letter-spacing:6px;text-align:center}
+button{font:inherit;font-weight:600;min-height:46px;padding:10px 14px;border-radius:10px;border:0;background:var(--acc);color:#1f2b24;margin-top:8px;width:100%}
+button.sec{background:transparent;color:var(--ink);border:1px solid #5a6b60}
+button:disabled{opacity:.45}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:15px}.kv b{color:var(--acc)}
+.coupon{border:1px dashed var(--acc);border-radius:12px;padding:12px;margin-top:10px}
+.big{font-size:22px;font-weight:700;color:var(--acc)}
+.msg{padding:10px;border-radius:10px;margin-top:8px;font-size:15px}.msg.ok{background:#1d3a28;color:var(--ok)}.msg.bad{background:#3a1f1d;color:var(--bad)}
+#log{font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;max-height:420px;overflow:auto;background:#111813;border-radius:10px;padding:8px}
+#log div{padding:3px 0;border-bottom:1px solid #223}#log .e{color:var(--bad)}#log .o{color:var(--ok)}
+.hide{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Psiumpel · prototyp</h1>
+<div class="env" id="env">Środowisko: staging</div>
+<p class="mut">Wersja testowa do sprawdzenia całej ścieżki: logowanie kodem z maila → punkty → kupon z Shopify Dev → „Kup” → płatność testowa → status wraca tutaj. Każdy krok zapisuje się w dzienniku na dole.</p>
+
+<section class="card" id="sLogin">
+  <h2>1. Logowanie</h2>
+  <div id="stepEmail">
+    <input id="email" type="email" autocomplete="email" placeholder="twoj@email.pl">
+    <button id="bSend">Wyślij kod</button>
+  </div>
+  <div id="stepCode" class="hide">
+    <p class="mut">Wpisz kod z maila „Twój kod do aplikacji Psiumpel” (6–10 cyfr, zawsze najnowszy).</p>
+    <input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="••••••••">
+    <div class="row"><button id="bVerify">Zaloguj</button><button class="sec" id="bBack">Zmień e-mail</button></div>
+  </div>
+  <div id="loginMsg"></div>
+</section>
+
+<section class="card hide" id="sMe">
+  <h2>2. Konto i punkty</h2>
+  <div class="kv" id="me"></div>
+  <div class="row"><button class="sec" id="bRefresh">Odśwież wszystko</button><button class="sec" id="bOut">Wyloguj</button></div>
+</section>
+
+<section class="card hide" id="sMs">
+  <h2>3. Progi miesiąca</h2>
+  <p class="mut">Pilot: próg 100 pkt = kupon 10% na smycze (Shopify Dev). Kupon powstaje tylko, gdy wydawanie jest włączone.</p>
+  <div id="ms"></div>
+  <div id="msMsg"></div>
+</section>
+
+<section class="card hide" id="sCp">
+  <h2>4. Kupony i zamówienie</h2>
+  <div id="cps" class="mut">Brak kuponów.</div>
+  <div id="cpMsg"></div>
+</section>
+
+<section class="card">
+  <h2>Dziennik debug</h2>
+  <p class="mut">Kody rabatowe i kody logowania są tu zamaskowane. Wpisy po zalogowaniu trafiają też do tabeli <code>debug_log</code> na stagingu.</p>
+  <div id="log"></div>
+  <div class="row"><button class="sec" id="bCopy">Kopiuj dziennik</button><button class="sec" id="bClear">Wyczyść widok</button></div>
+</section>
+</main>
+
+<script>
+{
+const CFG = {
+  env: 'staging',
+  url: 'https://ghbybkqfkjekepftzvdq.supabase.co',
+  key: 'sb_publishable_el4qudThTIlBnTSh5HpMGw_p8bgX_eW',
+  shop: 'https://psiumpelek-dev.myshopify.com',
+};
+const MS = [[50,'5% + przysmak'],[100,'10% + przysmak (PILOT)'],[200,'10% + 2 przysmaki + gryzak'],[250,'−20% cała kolekcja'],[400,'10% + kosmetyk']];
+const ORDER = {created:'zamówienie utworzone',pending_payment:'czeka na płatność',paid:'opłacone ✅',refunded_partial:'częściowy zwrot',refunded_full:'zwrot całości',cancelled:'anulowane'};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sid = 's_' + Math.random().toString(36).slice(2, 10);
+$('env').textContent = `Środowisko: ${CFG.env} · ${CFG.url.replace('https://','').split('.')[0]} · ${CFG.shop.replace('https://','')}`;
+
+// ---------- maskowanie ----------
+const maskEmail = (e) => { const [u, d] = String(e).split('@'); return d ? u.slice(0, 1) + '***@' + d : '***'; };
+const maskCode = (c) => c ? String(c).slice(0, 2) + '***' : c;
+function scrub(o) {
+  if (o == null || typeof o !== 'object') return o;
+  if (Array.isArray(o)) return o.map(scrub);
+  const r = {};
+  for (const [k, v] of Object.entries(o)) {
+    if (/token|password|secret|apikey|authorization/i.test(k)) r[k] = v ? '[ukryte]' : v;
+    else if (k === 'code') r[k] = maskCode(v);
+    else if (k === 'email') r[k] = v ? maskEmail(v) : v;
+    else r[k] = scrub(v);
+  }
+  return r;
+}
+
+// ---------- dziennik ----------
+const entries = [], queue = [];
+function log(step, ok, status, ms, detail) {
+  const d = scrub(detail ?? {});
+  const t = new Date().toLocaleTimeString('pl-PL');
+  entries.push({ t, step, ok, status, ms, d });
+  const el = document.createElement('div');
+  el.className = ok ? 'o' : 'e';
+  el.textContent = `${t} ${ok ? '✓' : '✗'} ${step}${status ? ' [' + status + ']' : ''}${ms != null ? ' ' + ms + 'ms' : ''} ${JSON.stringify(d).slice(0, 400)}`;
+  $('log').prepend(el);
+  queue.push({ session_id: sid, source: 'prototyp-web', step, ok, http_status: status ?? null, ms: ms ?? null, detail: d });
+  flush();
+}
+let flushing = false;
+async function flush() {
+  if (flushing || !S.at || !queue.length) return;
+  flushing = true;
+  const batch = queue.splice(0, queue.length);
+  try {
+    const r = await fetch(CFG.url + '/rest/v1/debug_log', { method: 'POST', headers: { ...hdr(), 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(batch) });
+    if (!r.ok) { const el = document.createElement('div'); el.className = 'e'; el.textContent = `(debug_log niezapisany: HTTP ${r.status})`; $('log').prepend(el); }
+  } catch { /* dziennik lokalny zostaje */ }
+  flushing = false;
+}
+
+// ---------- sesja ----------
+const S = { at: null, rt: null, uid: null, email: null, exp: 0 };
+try { Object.assign(S, JSON.parse(sessionStorage.getItem('psp') || '{}')); } catch {}
+const save = () => { try { sessionStorage.setItem('psp', JSON.stringify(S)); } catch {} };
+const hdr = () => (S.at ? { apikey: CFG.key, Authorization: 'Bearer ' + S.at } : { apikey: CFG.key });
+
+async function req(step, path, opt = {}, quiet = false) {
+  if (S.rt && S.exp && Date.now() > S.exp - 60000 && !path.startsWith('/auth/')) await refreshToken();
+  const t0 = performance.now();
+  let status = 0, body = null;
+  try {
+    const r = await fetch(CFG.url + path, { ...opt, headers: { ...hdr(), 'Content-Type': 'application/json', ...(opt.headers || {}) } });
+    status = r.status;
+    const txt = await r.text();
+    try { body = txt ? JSON.parse(txt) : null; } catch { body = { raw: txt.slice(0, 300) }; }
+  } catch (e) { body = { network: String(e) }; }
+  const ms = Math.round(performance.now() - t0);
+  const ok = status >= 200 && status < 300;
+  if (!quiet || !ok) log(step, ok, status, ms, ok ? summarize(body) : body);
+  return { ok, status, body };
+}
+function summarize(b) {
+  if (Array.isArray(b)) return { wierszy: b.length, pierwszy: b[0] ?? null };
+  return b;
+}
+async function refreshToken() {
+  const r = await req('auth: odświeżenie sesji', '/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: S.rt }) });
+  if (r.ok) setSession(r.body); else logout();
+}
+function setSession(b) {
+  S.at = b.access_token; S.rt = b.refresh_token; S.uid = b.user?.id; S.email = b.user?.email;
+  S.exp = Date.now() + (b.expires_in || 3600) * 1000; save();
+}
+
+// ---------- logowanie ----------
+const msg = (id, ok, t) => { $(id).innerHTML = t ? `<div class="msg ${ok ? 'ok' : 'bad'}">${esc(t)}</div>` : ''; };
+$('bSend').onclick = async () => {
+  const email = $('email').value.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) return msg('loginMsg', false, 'Wpisz poprawny e-mail.');
+  $('bSend').disabled = true;
+  const r = await req('auth: wyślij kod', '/auth/v1/otp', { method: 'POST', body: JSON.stringify({ email, create_user: true }) });
+  $('bSend').disabled = false;
+  if (!r.ok) return msg('loginMsg', false, r.status === 429 ? 'Za często. Odczekaj minutę i spróbuj ponownie.' : 'Nie udało się wysłać kodu (szczegóły w dzienniku).');
+  S.email = email; $('stepEmail').classList.add('hide'); $('stepCode').classList.remove('hide');
+  msg('loginMsg', true, 'Kod wysłany. Sprawdź pocztę (także Spam).');
+  $('code').focus();
+};
+$('code').oninput = () => { $('code').value = $('code').value.replace(/\D/g, ''); };
+$('bVerify').onclick = async () => {
+  const token = $('code').value;
+  if (token.length < 6) return msg('loginMsg', false, 'Kod ma co najmniej 6 cyfr.');
+  log('auth: długość kodu', true, null, null, { cyfr: token.length });
+  $('bVerify').disabled = true;
+  const r = await req('auth: sprawdź kod', '/auth/v1/verify', { method: 'POST', body: JSON.stringify({ type: 'email', email: S.email, token }) });
+  $('bVerify').disabled = false;
+  if (!r.ok) return msg('loginMsg', false, 'Kod nieprawidłowy albo wygasł. Poproś o nowy.');
+  setSession(r.body); $('code').value = '';
+  msg('loginMsg', true, 'Zalogowano.');
+  log('auth: zalogowano', true, null, null, { user: S.uid?.slice(0, 8) + '…', email: S.email });
+  flush(); afterLogin();
+};
+$('bBack').onclick = () => { $('stepCode').classList.add('hide'); $('stepEmail').classList.remove('hide'); };
+function logout() {
+  Object.assign(S, { at: null, rt: null, uid: null, email: null, exp: 0 }); save();
+  ['sMe', 'sMs', 'sCp'].forEach((i) => $(i).classList.add('hide'));
+  $('sLogin').classList.remove('hide'); $('stepEmail').classList.remove('hide'); $('stepCode').classList.add('hide');
+}
+$('bOut').onclick = () => { log('auth: wyloguj', true); logout(); };
+
+// ---------- dane ----------
+const monthKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+function isoWeek(d = new Date()) {
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - day); const y0 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return `${t.getUTCFullYear()}-W${String(Math.ceil(((t - y0) / 864e5 + 1) / 7)).padStart(2, '0')}`;
+}
+let pts = 0, coupons = [];
+async function loadAll() {
+  const [p, s, c] = await Promise.all([
+    req('db: profil', `/rest/v1/profiles?id=eq.${S.uid}&select=id,owner_name,dog_name,referral_code,legal_version`),
+    req('db: punkty (my_stats)', '/rest/v1/rpc/my_stats', { method: 'POST', body: JSON.stringify({ p_month: monthKey(), p_week: isoWeek() }) }),
+    req('db: kupony (coupons_app)', '/rest/v1/coupons_app?select=*&order=created_at.desc'),
+  ]);
+  const st = Array.isArray(s.body) ? s.body[0] : s.body;
+  pts = st?.month_points ?? 0;
+  const pr = Array.isArray(p.body) ? p.body[0] : null;
+  $('me').innerHTML = [
+    ['Środowisko', CFG.env], ['E-mail', maskEmail(S.email)], ['Konto', (S.uid || '').slice(0, 8) + '…'],
+    ['Profil w bazie', pr ? 'jest ✓' : 'BRAK ✗'], ['Punkty w miesiącu', pts], ['Punkty razem', st?.total_points ?? '—'],
+  ].map(([k, v]) => `<span>${esc(k)}</span><b>${esc(v)}</b>`).join('');
+  $('ms').innerHTML = MS.map(([at, t]) => `<button class="${at === 100 ? '' : 'sec'}" data-at="${at}" ${pts < at ? 'disabled' : ''}>${at} pkt · ${esc(t)}${pts < at ? ` (brakuje ${at - pts})` : ''}</button>`).join('');
+  $('ms').querySelectorAll('button').forEach((b) => b.onclick = () => unlock(+b.dataset.at));
+  coupons = Array.isArray(c.body) ? c.body : [];
+  renderCoupons();
+}
+function renderCoupons() {
+  if (!coupons.length) { $('cps').innerHTML = '<span class="mut">Brak kuponów.</span>'; return; }
+  $('cps').innerHTML = coupons.map((c, i) => `<div class="coupon">
+    <div class="big">${esc(c.big)}</div><div>${esc(c.title)}</div><div class="mut">${esc(c.descr)}</div>
+    <div class="kv" style="margin-top:6px"><span>Stan kodu</span><b>${esc(c.code ? 'gotowy (potwierdzony w Shopify)' : c.state === 'problem' ? 'problem – do sprawdzenia' : 'w drodze – czeka na Shopify')}</b>
+    <span>Kod</span><b>${c.code ? esc(c.code) : '—'}</b>
+    <span>Zamówienie</span><b>${esc(c.order_state ? ORDER[c.order_state] || c.order_state : 'brak')}${c.order_name ? ' · ' + esc(c.order_name) : ''}</b>
+    <span>Ważny do</span><b>${esc(new Date(c.expires_at).toLocaleDateString('pl-PL'))}</b></div>
+    ${c.code ? `<button data-i="${i}">Kup w sklepie testowym (kod skopiujemy)</button>` : ''}
+  </div>`).join('');
+  $('cps').querySelectorAll('button[data-i]').forEach((b) => b.onclick = () => buy(coupons[+b.dataset.i]));
+  coupons.filter((c) => c.code).forEach((c) => track('offer_shown', undefined, c.issuance_id));
+}
+async function unlock(at) {
+  msg('msMsg', true, 'Aktywuję próg…');
+  const r = await req(`fn: unlock ${at}`, '/functions/v1/unlock', { method: 'POST', body: JSON.stringify({ at }) });
+  if (r.ok) msg('msMsg', true, r.body?.coupon?.code ? 'Kupon gotowy – zobacz niżej.' : 'Kupon zapisany, kod potwierdzamy w Shopify. Odśwież za chwilę.');
+  else msg('msMsg', false, r.body?.error || `Błąd ${r.status}`);
+  await loadAll();
+}
+const shown = new Set();
+function track(kind, transitionId, issuanceId) {
+  if (kind === 'offer_shown') { if (shown.has(issuanceId)) return; shown.add(issuanceId); }
+  return req(`fn: track ${kind}`, '/functions/v1/track', { method: 'POST', body: JSON.stringify({ kind, transitionId, issuanceId }) });
+}
+
+// ---------- „Kup” i powrót ----------
+let tid = null, poll = null;
+async function buy(c) {
+  tid = 't_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  try { await navigator.clipboard.writeText(c.code); log('kup: kod w schowku', true, null, null, { code: c.code }); }
+  catch (e) { log('kup: schowek niedostępny – przepisz kod ręcznie', false, null, null, { err: String(e) }); }
+  await track('buy_click', tid, c.issuance_id);
+  // W adresie tylko UTM z losowym id przejścia – nigdy kod rabatowy.
+  const u = new URL(CFG.shop);
+  Object.entries({ utm_source: 'psiumpelek', utm_medium: 'app', utm_campaign: 'pilot_kupon', utm_content: tid }).forEach(([k, v]) => u.searchParams.set(k, v));
+  log('kup: otwieram sklep testowy', true, null, null, { url: u.toString() });
+  msg('cpMsg', true, 'Kod skopiowany. W sklepie: dodaj smycze za min. 120,01 zł, wklej kod w kasie, zapłać „Bogus Gateway” (karta 1). Potem wróć tutaj – status odświeża się sam.');
+  window.open(u.toString(), '_blank');
+  clearInterval(poll); poll = setInterval(() => { if (document.visibilityState === 'visible') refreshStatus(); }, 10000);
+}
+async function refreshStatus() {
+  const r = await req('db: status zamówienia', '/rest/v1/coupons_app?select=issuance_id,order_state,order_name,used_at&order=created_at.desc', {}, true);
+  if (!r.ok || !Array.isArray(r.body)) return;
+  let changed = false;
+  for (const n of r.body) {
+    const o = coupons.find((c) => c.issuance_id === n.issuance_id);
+    if (o && o.order_state !== n.order_state) { log('status zmieniony (webhook)', true, null, null, { z: o.order_state, na: n.order_state, zamowienie: n.order_name }); Object.assign(o, n); changed = true; }
+  }
+  if (changed) renderCoupons();
+  if (r.body.some((n) => n.order_state === 'paid')) clearInterval(poll);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && tid) { track('return', tid, coupons[0]?.issuance_id); refreshStatus(); }
+});
+
+// ---------- start ----------
+function afterLogin() { ['sMe', 'sMs', 'sCp'].forEach((i) => $(i).classList.remove('hide')); $('sLogin').classList.add('hide'); loadAll(); }
+$('bRefresh').onclick = loadAll;
+$('bCopy').onclick = async () => {
+  const txt = entries.map((e) => `${e.t} ${e.ok ? 'OK' : 'BŁĄD'} ${e.step}${e.status ? ' [' + e.status + ']' : ''}${e.ms != null ? ' ' + e.ms + 'ms' : ''} ${JSON.stringify(e.d)}`).join('\n');
+  try { await navigator.clipboard.writeText(`sesja ${sid}\n` + txt); log('dziennik skopiowany', true); } catch { log('nie udało się skopiować dziennika', false); }
+};
+$('bClear').onclick = () => { $('log').innerHTML = ''; };
+log('start prototypu', true, null, null, { env: CFG.env, projekt: 'ghbybkqfkjekepftzvdq', sklep: CFG.shop, sesja: sid, przegladarka: navigator.userAgent.slice(0, 80) });
+if (S.at && S.uid) { log('auth: sesja z tej karty', true); afterLogin(); }
+}
+</script>
+</body>
+</html>
