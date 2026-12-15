@@ -40,6 +40,7 @@ button:disabled{opacity:.45}
   <div id="stepEmail">
     <input id="email" type="email" autocomplete="email" placeholder="twoj@email.pl">
     <button id="bSend">Wyślij kod</button>
+    <button class="sec" id="bHave">Mam już kod z maila</button>
   </div>
   <div id="stepCode" class="hide">
     <p class="mut">Wpisz kod z maila „Twój kod do aplikacji Psiumpel” (6–10 cyfr, zawsze najnowszy).</p>
@@ -174,10 +175,17 @@ $('bSend').onclick = async () => {
   $('bSend').disabled = true;
   const r = await req('auth: wyślij kod', '/auth/v1/otp', { method: 'POST', body: JSON.stringify({ email, create_user: true }) });
   $('bSend').disabled = false;
-  if (!r.ok) return msg('loginMsg', false, r.status === 429 ? 'Za często. Odczekaj minutę i spróbuj ponownie.' : 'Nie udało się wysłać kodu (szczegóły w dzienniku).');
+  // 504/timeout: serwer pocztowy bywa wolny, a mail i tak dochodzi – pokazujemy pole na kod.
+  const maybe = r.status === 504 || r.status === 0;
+  if (!r.ok && !maybe) return msg('loginMsg', false, r.status === 429 ? 'Za często. Odczekaj minutę i spróbuj ponownie.' : 'Nie udało się wysłać kodu (szczegóły w dzienniku).');
   S.email = email; $('stepEmail').classList.add('hide'); $('stepCode').classList.remove('hide');
-  msg('loginMsg', true, 'Kod wysłany. Sprawdź pocztę (także Spam).');
+  msg('loginMsg', true, maybe ? 'Serwer odpowiadał długo, ale mail zwykle dochodzi. Sprawdź pocztę (także Spam) i wpisz kod.' : 'Kod wysłany. Sprawdź pocztę (także Spam).');
   $('code').focus();
+};
+$('bHave').onclick = () => {
+  const email = $('email').value.trim().toLowerCase();
+  if (!/^\S+@\S+\.\S+$/.test(email)) return msg('loginMsg', false, 'Najpierw wpisz e-mail, na który przyszedł kod.');
+  S.email = email; $('stepEmail').classList.add('hide'); $('stepCode').classList.remove('hide'); msg('loginMsg', true, ''); $('code').focus();
 };
 $('code').oninput = () => { $('code').value = $('code').value.replace(/\D/g, ''); };
 $('bVerify').onclick = async () => {
