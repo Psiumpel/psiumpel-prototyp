@@ -85,7 +85,7 @@ const CFG = {
   key: 'sb_publishable_el4qudThTIlBnTSh5HpMGw_p8bgX_eW',
   shop: 'https://psiumpelek-dev.myshopify.com',
 };
-const MS = [[50,'5% + przysmak'],[100,'10% + przysmak (PILOT)'],[200,'10% + 2 przysmaki + gryzak'],[250,'−20% cała kolekcja'],[400,'10% + kosmetyk']];
+const MS = [[50,'5% + przysmak'],[100,'10% na smycze (PILOT) · przy zakupie smyczy powyżej 120 zł'],[200,'10% + 2 przysmaki + gryzak'],[250,'−20% cała kolekcja'],[400,'10% + kosmetyk']];
 const ORDER = {created:'zamówienie utworzone',pending_payment:'czeka na płatność',paid:'opłacone ✅',refunded_partial:'częściowy zwrot',refunded_full:'zwrot całości',cancelled:'anulowane'};
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
