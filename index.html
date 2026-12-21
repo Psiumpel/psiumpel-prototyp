@@ -240,14 +240,14 @@ function renderCoupons() {
   if (!coupons.length) { $('cps').innerHTML = '<span class="mut">Brak kuponów.</span>'; return; }
   $('cps').innerHTML = coupons.map((c, i) => `<div class="coupon">
     <div class="big">${esc(c.big)}</div><div>${esc(c.title)}</div><div class="mut">${esc(c.descr)}</div>
-    <div class="kv" style="margin-top:6px"><span>Stan kodu</span><b>${esc(c.code ? 'gotowy (potwierdzony w Shopify)' : c.state === 'problem' ? 'problem – do sprawdzenia' : 'w drodze – czeka na Shopify')}</b>
+    <div class="kv" style="margin-top:6px"><span>Stan kodu</span><b>${esc(c.used_at || c.order_state ? 'wykorzystany' : c.code ? 'gotowy (potwierdzony w Shopify)' : c.state === 'problem' ? 'problem – do sprawdzenia' : 'w drodze – czeka na Shopify')}</b>
     <span>Kod</span><b>${c.code ? esc(c.code) : '—'}</b>
     <span>Zamówienie</span><b>${esc(c.order_state ? ORDER[c.order_state] || c.order_state : 'brak')}${c.order_name ? ' · ' + esc(c.order_name) : ''}</b>
     <span>Ważny do</span><b>${esc(new Date(c.expires_at).toLocaleDateString('pl-PL'))}</b></div>
-    ${c.code ? `<button data-i="${i}">Kup w sklepie testowym (kod skopiujemy)</button>` : ''}
+    ${c.code && !c.used_at && !c.order_state ? `<button data-i="${i}">Kup w sklepie testowym (kod skopiujemy)</button>` : ''}
   </div>`).join('');
   $('cps').querySelectorAll('button[data-i]').forEach((b) => b.onclick = () => buy(coupons[+b.dataset.i]));
-  coupons.filter((c) => c.code).forEach((c) => track('offer_shown', undefined, c.issuance_id));
+  coupons.filter((c) => c.code && !c.used_at && !c.order_state).forEach((c) => track('offer_shown', undefined, c.issuance_id));
 }
 async function unlock(at) {
   msg('msMsg', true, 'Aktywuję próg…');
